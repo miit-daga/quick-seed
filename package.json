@@ -2,15 +2,15 @@
   "name": "@miit-daga/quick-seed",
   "version": "1.0.9",
   "description": "A powerful, database-agnostic seeding tool for generating realistic development data with support for SQL databases, Prisma ORM, and Drizzle ORM",
-  "main": "dist/src/index.js",
+  "main": "dist/index.js",
   "bin": {
     "quick-seed": "dist/cli/index.js"
   },
-  "types": "dist/src/index.d.ts",
+  "types": "dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/src/index.d.ts",
-      "require": "./dist/src/index.js"
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.js"
     },
     "./adapters": {
       "types": "./dist/adapters/index.d.ts",
@@ -21,7 +21,8 @@
   "scripts": {
     "build": "tsc",
     "test": "jest",
-    "start": "ts-node src/index.ts"
+    "start": "ts-node scripts/manual-test.ts",
+    "prepublishOnly": "npm run build && npm test"
   },
   "keywords": [
     "database",
