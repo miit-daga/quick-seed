@@ -339,4 +339,4 @@ MIT
 
 **Miit Daga**
 - 💼 [LinkedIn](https://www.linkedin.com/in/miit-daga/)
-- 🌐 [Website](https://miitdaga.tech/)
+- 🌐 [Website](https://miitdaga.dev/)
