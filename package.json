@@ -1,6 +1,6 @@
 {
   "name": "@miit-daga/quick-seed",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "A database-agnostic seeding tool for generating realistic development data with relationships, for PostgreSQL, MySQL, SQLite, Prisma and Drizzle",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

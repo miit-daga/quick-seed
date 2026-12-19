@@ -153,6 +153,8 @@ npx quick-seed seed --schema schema.js --config path/to/config.js
 
 In a terminal, `seed` shows progress bars. In CI or when its output is piped, it prints one line per table instead.
 
+Once a day, the CLI checks the npm registry for a newer version and, if there is one, prints a short notice after the command. The check is skipped in CI and when output is not a terminal, never fails a command when offline, and can be turned off with `NO_UPDATE_NOTIFIER=1`.
+
 ### Options
 - `--schema, -s`: Path(s) to schema files (`.json`, `.js`, `.cjs` or `.mjs`). Several files are merged; defining the same table in two files is an error.
 - `--config, -c`: Path to the config file (default: the first of `quick-seed.config.js`, `.cjs`, `.mjs` found in the current directory)

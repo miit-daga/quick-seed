@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0
+
+### Added
+
+- The CLI tells you when a newer version is on npm: once a day it checks the registry (with a 1.5-second limit, while the command runs) and prints a one-line notice after the command. It stays silent in CI, when output is not a terminal, when offline, and when `NO_UPDATE_NOTIFIER` is set. The last answer is cached in `~/.config/quick-seed/update-check.json` (or under `$XDG_CONFIG_HOME`).
+
 ## 2.0.0
 
 ### Migrating from 1.x
