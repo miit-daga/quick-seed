@@ -1,18 +1,4 @@
-// src/index.ts - Public API exports
-
-// Core exports
-export { Seeder, ProgressCallback } from './core/seeder';
-
-// Type exports
-export { Schema, TableSchema, FieldDefinition, CustomGenerator } from './types/schema';
-export { SeederConfig } from './types/config';
-
-// Adapter exports
-export { 
-  SqliteAdapter, 
-  MysqlAdapter, 
-  PostgresAdapter, 
-  DrizzleAdapter, 
-  PrismaAdapter, 
-  IDatabaseAdapter 
-} from './adapters';
+export { Seeder } from './core/seeder';
+export type { ProgressCallback, ProgressEvent, SeederConfig } from './types/config';
+export type { Schema, TableSchema, FieldDefinition, CustomGenerator, DbState } from './types/schema';
+export * from './adapters';

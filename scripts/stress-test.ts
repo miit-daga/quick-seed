@@ -37,7 +37,7 @@ const stressTestSchema: Schema = {
     count: 15,
     fields: {
       project_name: 'commerce.productName',
-      budget: (faker) => faker.finance.amount(1000, 50000, 2),
+      budget: (faker) => faker.finance.amount({ min: 1000, max: 50000, dec: 2 }),
       is_active: 'datatype.boolean',
       owner_id: { references: 'users.id' },
     },

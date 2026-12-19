@@ -1,121 +1,66 @@
-// src/core/seeder.ts
-import { SeederConfig } from '../types/config';
-import { Schema } from '../types/schema';
-import { getExecutionOrder } from './schema-parser';
+import type { IDatabaseAdapter } from '../adapters/base-adapter';
+import type { ProgressCallback, ProgressEvent, SeederConfig } from '../types/config';
+import type { Schema } from '../types/schema';
 import { generateDataForTable } from './data-generator';
-import { IDatabaseAdapter } from '../adapters/base-adapter';
 import { RelationshipResolver } from './relationship-resolver';
+import { prepareSchema } from './schema-validator';
 
-/**
- * Progress callback function type for tracking seeding progress.
- */
-export type ProgressCallback = (event: {
-  phase: 'starting' | 'table_start' | 'generating' | 'inserting' | 'table_complete' | 'complete';
-  table?: string;
-  tableIndex?: number;
-  totalTables?: number;
-  recordsGenerated?: number;
-  recordsInserted?: number;
-  totalRecords?: number;
-  startTime?: number;
-}) => void;
 
-/**
- * The main Seeder class that orchestrates the entire database seeding process.
- */
-export class Seeder {
-  private readonly adapter: IDatabaseAdapter;
+/** Orchestrates a seeding run: validate, order tables, generate and insert each one. */
+export class Seeder<C> {
+  private readonly adapter: IDatabaseAdapter<C>;
   private readonly progressCallback?: ProgressCallback;
+  private readonly logger: (message: string) => void;
 
-  constructor(config: SeederConfig & { progressCallback?: ProgressCallback }) {
+  constructor(config: SeederConfig<C>) {
     this.adapter = config.adapter;
     this.progressCallback = config.progressCallback;
+    this.logger = config.logger ?? (message => console.log(message));
   }
 
   /**
-   * The main method to seed the database based on a schema.
+   * Seeds the database. The schema is validated before any connection is opened.
+   * @param connection - Whatever the adapter's `connect` takes.
    */
-  public async seed(schema: Schema, dbConnection: any): Promise<void> {
-    // Create a new resolver instance for this seed operation.
+  public async seed(schema: Schema, connection: C): Promise<void> {
+    const executionOrder = prepareSchema(schema);
     const resolver = new RelationshipResolver();
+    const totalTables = executionOrder.length;
+    const totalRecords = Object.values(schema).reduce((sum, table) => sum + table.count, 0);
     const startTime = Date.now();
 
     try {
-      await this.adapter.connect(dbConnection);
-      console.log('Database connection established.');
+      // Inside the try so a half-opened connection (pool created, first query failed) is still closed.
+      await this.adapter.connect(connection);
+      this.logger(`Seeding order: ${executionOrder.join(' -> ')}`);
+      this.emit({ phase: 'starting', totalTables, totalRecords, startTime });
 
-      const executionOrder = getExecutionOrder(schema);
-      console.log('Seeding order:', executionOrder.join(' -> '));
-
-      // Calculate total records for progress tracking
-      const totalRecords = Object.values(schema).reduce((sum, table) => sum + table.count, 0);
-      
-      this.progressCallback?.({
-        phase: 'starting',
-        totalTables: executionOrder.length,
-        totalRecords,
-        startTime
-      });
-
-      for (let i = 0; i < executionOrder.length; i++) {
-        const tableName = executionOrder[i];
-        console.log(`\nProcessing table: ${tableName}`);
-        
-        this.progressCallback?.({
-          phase: 'table_start',
-          table: tableName,
-          tableIndex: i,
-          totalTables: executionOrder.length
-        });
-
-        const tableSchema = schema[tableName];
-
-        // Pass the resolver to the data generator
-        const dataToInsert = generateDataForTable(tableName, tableSchema, resolver);
-        console.log(`Generated ${dataToInsert.length} records for ${tableName}.`);
-
-        this.progressCallback?.({
-          phase: 'generating',
-          table: tableName,
-          recordsGenerated: dataToInsert.length
-        });
-
-        if (dataToInsert.length > 0) {
-          const insertedRecords = await this.adapter.insert(tableName, dataToInsert);
-          console.log(`Successfully inserted data into ${tableName}.`);
-
-          this.progressCallback?.({
-            phase: 'inserting',
-            table: tableName,
-            recordsInserted: insertedRecords.length
-          });
-
-          // Feed the resolver with the newly inserted data
-          resolver.addRecords(tableName, insertedRecords);
-          console.log(`Resolver updated with ${insertedRecords.length} records from ${tableName}.`);
-        }
-
-        this.progressCallback?.({
-          phase: 'table_complete',
-          table: tableName,
-          tableIndex: i + 1,
-          totalTables: executionOrder.length
-        });
+      for (const [tableIndex, tableName] of executionOrder.entries()) {
+        this.emit({ phase: 'table_start', table: tableName, tableIndex, totalTables });
+        await this.seedTable(schema, tableName, resolver);
+        this.emit({ phase: 'table_complete', table: tableName, tableIndex, tablesCompleted: tableIndex + 1, totalTables });
       }
 
-      this.progressCallback?.({
-        phase: 'complete',
-        startTime
-      });
-
-      console.log('\nSeeding process completed successfully.');
-
-    } catch (error) {
-      console.error('\nAn error occurred during the seeding process:', error);
-      // Re-throw the error to allow for higher-level handling if needed
-      throw error;
+      this.emit({ phase: 'complete', startTime });
+      this.logger(`Seeding completed in ${((Date.now() - startTime) / 1000).toFixed(2)}s.`);
     } finally {
       await this.adapter.disconnect();
     }
+  }
+
+  private async seedTable(schema: Schema, tableName: string, resolver: RelationshipResolver): Promise<void> {
+    const tableSchema = schema[tableName];
+    const rows = generateDataForTable(tableName, tableSchema, resolver);
+    this.emit({ phase: 'generating', table: tableName, recordsGenerated: rows.length });
+    if (rows.length === 0) return;
+
+    const inserted = await this.adapter.insert(tableName, rows, tableSchema.options);
+    resolver.addRecords(tableName, inserted);
+    this.emit({ phase: 'inserting', table: tableName, recordsInserted: inserted.length });
+    this.logger(`${tableName}: inserted ${inserted.length} rows`);
+  }
+
+  private emit(event: ProgressEvent): void {
+    this.progressCallback?.(event);
   }
 }

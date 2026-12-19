@@ -1,37 +1,44 @@
-// src/types/schema.ts
+// faker is ESM-only; the attribute lets CommonJS TypeScript consumers load its types.
+import type { Faker } from '@faker-js/faker' with { 'resolution-mode': 'import' };
+import type { InsertOptions, Row } from '../adapters/base-adapter';
+
+/** Rows inserted so far in this run, by table name. */
+export type DbState = Record<string, Row[]>;
 
 /**
- * Defines a custom generator function.
- * @param faker - The faker instance to generate data.
- * @param dbState - A snapshot of the database state, holding all previously generated records.
- * @returns The generated value.
+ * A custom generator function.
+ * @param faker - The faker instance.
+ * @param dbState - The rows already inserted into earlier tables.
  */
-export type CustomGenerator<T> = (faker: any, dbState: Record<string, any[]>) => T;
+export type CustomGenerator<T> = (faker: Faker, dbState: DbState) => T;
 
 /**
- * Defines how a single field should be generated.
- * It can be a string representing a faker.js method (e.g., 'person.firstName'),
- * an object for more complex types like references, or a custom function.
+ * Defines how a single field should be generated:
+ * - a string naming a Faker.js method (e.g. 'person.firstName');
+ * - `{ references: 'table.column' }` to pick a value from a previously seeded table;
+ * - a custom generator function;
+ * - a fixed value: a number, bigint, boolean or null, or `{ value: ... }` for anything else
+ *   (fixed strings, arrays, JSON objects, dates).
  */
 export type FieldDefinition =
   | string
+  | number
+  | bigint
+  | boolean
+  | null
   | { references: string }
-  | CustomGenerator<any>;
+  | { value: unknown }
+  | CustomGenerator<unknown>;
 
-/**
- * Defines the schema for a single database table.
- */
+/** The schema for one database table. */
 export interface TableSchema {
   /** The number of records to generate. */
   count: number;
-  /** A map of field names to their generation definitions. */
+  /** Field names mapped to how each value is generated. */
   fields: Record<string, FieldDefinition>;
-  /** Adapter-specific options (e.g., for primary key strategy). */
-  options?: any;
+  /** Primary key and read-back strategy, for adapters that need them. */
+  options?: InsertOptions;
 }
 
-/**
- * The main schema definition for the entire database.
- * It's a map of table names to their respective schemas.
- */
+/** Table names mapped to their schemas, for the whole database. */
 export type Schema = Record<string, TableSchema>;

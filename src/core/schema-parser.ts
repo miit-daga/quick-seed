@@ -1,64 +1,35 @@
-// src/core/schema-parser.ts
 import { Schema } from '../types/schema';
+import { parseField } from './field-definition';
+
+/** Other tables in the schema that a table's fields reference. */
+function referencedTables(schema: Schema, tableName: string): string[] {
+  return Object.values(schema[tableName].fields)
+    .map(parseField)
+    .flatMap(field => (field.kind === 'reference' ? [field.table] : []))
+    .filter(table => table !== tableName && Object.hasOwn(schema, table));
+}
 
 /**
- * Analyzes the schema and determines the correct order for table seeding.
- * Uses topological sort to handle foreign key dependencies.
- * @param schema - The complete database schema.
- * @returns An array of table names in the order they should be seeded.
- * @throws An error if a circular dependency is detected.
+ * Orders tables so every table comes after the tables it references
+ * (a topological sort, one dependency layer at a time, in schema order within a layer).
+ * @throws When tables reference each other in a cycle.
  */
 export function getExecutionOrder(schema: Schema): string[] {
-  const tables = Object.keys(schema);
-  const dependencies: Record<string, string[]> = {}; // table -> its dependencies
-  const dependents: Record<string, string[]> = {};   // table -> what depends on it
+  const pending = new Map(Object.keys(schema).map(table => [table, new Set(referencedTables(schema, table))]));
+  const order: string[] = [];
 
-  // Initialize maps
-  for (const table of tables) {
-    dependencies[table] = [];
-    dependents[table] = [];
-  }
-
-  // Build the dependency graph
-  for (const table of tables) {
-    for (const fieldName in schema[table].fields) {
-      const definition = schema[table].fields[fieldName];
-      if (typeof definition === 'object' && 'references' in definition) {
-        const referencedTable = definition.references.split('.')[0];
-        if (schema[referencedTable] && referencedTable !== table) {
-          dependencies[table].push(referencedTable);
-          dependents[referencedTable].push(table);
-        }
-      }
+  while (pending.size > 0) {
+    const ready = [...pending].filter(([, dependencies]) => dependencies.size === 0).map(([table]) => table);
+    if (ready.length === 0) {
+      throw new Error(`Circular dependency detected involving tables: ${[...pending.keys()].join(', ')}`);
+    }
+    for (const table of ready) {
+      order.push(table);
+      pending.delete(table);
+    }
+    for (const dependencies of pending.values()) {
+      ready.forEach(table => dependencies.delete(table));
     }
   }
-
-  // Find initial nodes (tables with no dependencies)
-  const executionOrder: string[] = [];
-  const queue = tables.filter(table => dependencies[table].length === 0);
-
-  // Process the queue
-  while (queue.length > 0) {
-    const currentTable = queue.shift()!;
-    executionOrder.push(currentTable);
-
-    // For each table that depends on the current one, remove the dependency
-    for (const dependentTable of dependents[currentTable]) {
-      dependencies[dependentTable] = dependencies[dependentTable].filter(
-        dep => dep !== currentTable
-      );
-      // If the dependent table has no other dependencies, add it to the queue
-      if (dependencies[dependentTable].length === 0) {
-        queue.push(dependentTable);
-      }
-    }
-  }
-
-  // If not all tables are in the order, there's a circular dependency
-  if (executionOrder.length !== tables.length) {
-    const remaining = tables.filter(t => !executionOrder.includes(t));
-    throw new Error(`Circular dependency detected involving tables: ${remaining.join(', ')}`);
-  }
-
-  return executionOrder;
+  return order;
 }

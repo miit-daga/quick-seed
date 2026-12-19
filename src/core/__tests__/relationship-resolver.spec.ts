@@ -1,4 +1,3 @@
-// src/core/__tests__/relationship-resolver.spec.ts
 import { RelationshipResolver } from '../relationship-resolver';
 
 describe('RelationshipResolver', () => {

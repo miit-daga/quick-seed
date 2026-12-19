@@ -1,4 +1,3 @@
-// src/core/__tests__/schema-parser.spec.ts
 import { getExecutionOrder } from '../schema-parser';
 import { Schema } from '../../types/schema';
 
@@ -86,4 +85,12 @@ describe('getExecutionOrder', () => {
     expect(() => getExecutionOrder(schema)).toThrow('Circular dependency detected involving tables: tableA, tableB, tableC');
   });
 
+});
+describe('getExecutionOrder with schema-qualified tables', () => {
+  it('orders "app.users" before the table that references "app.users.id"', () => {
+    expect(getExecutionOrder({
+      'app.posts': { count: 1, fields: { u: { references: 'app.users.id' } } },
+      'app.users': { count: 1, fields: {} },
+    })).toEqual(['app.users', 'app.posts']);
+  });
 });

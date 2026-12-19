@@ -1,73 +1,45 @@
-// src/adapters/sqlite-adapter.ts
-import Database from 'better-sqlite3';
-import { IDatabaseAdapter } from './base-adapter';
+import fs from 'fs';
+import path from 'path';
+import type Database from 'better-sqlite3';
+import { IDatabaseAdapter, InsertOptions, Row } from './base-adapter';
+import { loadDriver } from './load-driver';
+import { columnNames, quoteIdentifier, toJsonIfStructured, toSqliteScalar } from './sql-builder';
 
-/**
- * An adapter for interacting with SQLite databases using better-sqlite3.
- * Handles data type conversions and bulk inserts with transactions.
- */
-export class SqliteAdapter implements IDatabaseAdapter {
-  private db!: Database.Database;
+/** better-sqlite3 binds only numbers, strings, bigints, buffers and null. */
+const toSqliteValue = (value: unknown) => toJsonIfStructured(toSqliteScalar(value));
 
+/** An adapter for SQLite files using better-sqlite3. Each table is inserted in one transaction. */
+export class SqliteAdapter implements IDatabaseAdapter<string> {
+  private db?: Database.Database;
+
+  /** @param dbPath - Path to an existing database file, or ':memory:'. */
   public async connect(dbPath: string): Promise<void> {
-    try {
-      this.db = new Database(dbPath);
-      console.log(`Successfully connected to SQLite database at: ${dbPath}`);
-    } catch (error) {
-      console.error(`Failed to connect to SQLite database at: ${dbPath}`);
-      throw error;
+    const Driver = loadDriver<typeof Database>('better-sqlite3', 'SqliteAdapter');
+    // Seeding needs existing tables, so a mistyped path is an error instead of a new empty file.
+    if (dbPath !== ':memory:' && !fs.existsSync(dbPath)) {
+      throw new Error(`SQLite database file not found: ${path.resolve(dbPath)}`);
     }
+    this.db = new Driver(dbPath);
   }
 
-  public async insert(tableName: string, data: any[]): Promise<any[]> {
-    if (data.length === 0) {
-      return [];
-    }
-
-    // Pre-process data to convert types not supported by better-sqlite3.
-    const processedData = data.map(record => {
-      const newRecord = { ...record };
-      for (const key in newRecord) {
-        const value = newRecord[key];
-        if (value instanceof Date) {
-          newRecord[key] = value.toISOString();
-        } else if (typeof value === 'boolean') {
-          newRecord[key] = value ? 1 : 0;
-        } else if (typeof value === 'object' && value !== null) {
-          newRecord[key] = JSON.stringify(value);
-        }
-      }
-      return newRecord;
-    });
-
-    // Check if the generated data has no columns
-    if (Object.keys(processedData[0]).length === 0) {
-      throw new Error(
-        `Cannot insert into table "${tableName}". The generated data has no columns. Please check the 'fields' configuration for this table in your schema file.`
-      );
-    }
-
-    const keys = Object.keys(processedData[0]);
-    const columns = keys.join(', ');
-    const placeholders = keys.map(() => '?').join(', ');
-    const insertSql = `INSERT INTO ${tableName} (${columns}) VALUES (${placeholders}) RETURNING *`;
-
-    const insertedRecords: any[] = [];
-    const insertTransaction = this.db.transaction((records) => {
-      const statement = this.db.prepare(insertSql);
-      for (const record of records) {
-        const values = keys.map(key => record[key]);
-        const inserted = statement.get(values);
-        insertedRecords.push(inserted);
-      }
-    });
-
-    insertTransaction(processedData);
-    return insertedRecords;
+  /** `options` is accepted for a uniform API; RETURNING makes pk and strategy unnecessary here. */
+  public async insert(tableName: string, rows: Row[], _options?: InsertOptions): Promise<Row[]> {
+    if (rows.length === 0) return [];
+    const db = this.db;
+    if (!db) throw new Error('SqliteAdapter.insert called before connect.');
+    const columns = columnNames(rows);
+    const table = quoteIdentifier(tableName);
+    const statement = db.prepare(
+      columns.length === 0
+        ? `INSERT INTO ${table} DEFAULT VALUES RETURNING *`
+        : `INSERT INTO ${table} (${columns.map(name => quoteIdentifier(name)).join(', ')}) VALUES (${columns.map(() => '?').join(', ')}) RETURNING *`
+    );
+    const insertAll = db.transaction((all: Row[]) => all.map(row => statement.get(columns.map(column => toSqliteValue(row[column]))) as Row));
+    return insertAll(rows);
   }
 
   public async disconnect(): Promise<void> {
-    this.db.close();
-    console.log('SQLite connection closed.');
+    this.db?.close();
+    this.db = undefined;
   }
 }

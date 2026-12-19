@@ -1,106 +1,85 @@
-// src/adapters/mysql-adapter.ts
-import mysql from 'mysql2/promise';
-import { IDatabaseAdapter } from './base-adapter';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { IDatabaseAdapter, InsertOptions, Row } from './base-adapter';
+import { loadDriver } from './load-driver';
+import { insertAndReadBack, ReadBackStore } from './read-back';
+import { chunkRows, columnNames, quoteIdentifier, toJsonIfStructured } from './sql-builder';
+import { runInTransaction } from './transaction';
+
+/** Rows per INSERT statement, to stay well under max_allowed_packet. */
+const MAX_ROWS_PER_INSERT = 1000;
+
+const q = (name: string) => quoteIdentifier(name, '`');
+
+function mysqlStore(conn: PoolConnection, tableName: string, pk: string): ReadBackStore {
+  const table = q(tableName);
+  const key = q(pk);
+  const select = async (sql: string, params: unknown[] = []) => (await conn.query<RowDataPacket[]>(sql, params))[0] as Row[];
+
+  return {
+    maxKey: async () => (await select(`SELECT MAX(${key}) AS k FROM ${table}`))[0]?.k ?? null,
+    allKeys: async () => (await select(`SELECT ${key} AS k FROM ${table}`)).map(row => row.k),
+    insert: async rows => {
+      const columns = columnNames(rows);
+      const sql = `INSERT INTO ${table} (${columns.map(q).join(', ')}) VALUES ?`;
+      for (const chunk of chunkRows(rows, columns.length, Infinity, MAX_ROWS_PER_INSERT)) {
+        await (columns.length === 0
+          ? conn.query(`INSERT INTO ${table} () VALUES ${chunk.map(() => '()').join(', ')}`)
+          : conn.query(sql, [chunk.map(row => columns.map(column => toJsonIfStructured(row[column])))]));
+      }
+    },
+    rowsWithKeys: async keys => (keys.length ? select(`SELECT * FROM ${table} WHERE ${key} IN (?) ORDER BY ${key}`, [keys]) : []),
+    rowsAfterKey: k =>
+      k === null
+        ? select(`SELECT * FROM ${table} ORDER BY ${key}`)
+        : select(`SELECT * FROM ${table} WHERE ${key} > ? ORDER BY ${key}`, [k]),
+  };
+}
 
 /**
- * An adapter for interacting with a MySQL database using the 'mysql2/promise' library.
+ * Adds the likely fix to MySQL's "Unknown column" error when it is about the primary key used for
+ * reading rows back. Not when the key is one of the schema's fields: then that field is the problem.
  */
-export class MysqlAdapter implements IDatabaseAdapter {
-  private pool!: mysql.Pool;
+function explainMissingKey(error: unknown, tableName: string, pk: string, rows: Row[]): unknown {
+  const isMissingKey =
+    (error as { code?: string }).code === 'ER_BAD_FIELD_ERROR' && String((error as Error).message).includes(`'${pk}'`) && !(pk in rows[0]);
+  if (!isMissingKey) return error;
+  return new Error(`Table "${tableName}" has no column "${pk}". Set options.pk to its primary key column, e.g. { "options": { "pk": "user_id" } }.`, { cause: error });
+}
 
-  /**
-   * Establishes a connection pool to the MySQL database.
-   * @param connectionUri - The connection URI, e.g., 'mysql://user:password@host:port/database'
-   */
+/**
+ * An adapter for MySQL / MariaDB using mysql2. MySQL has no RETURNING, so
+ * inserted rows are read back by primary key inside the same transaction.
+ */
+export class MysqlAdapter implements IDatabaseAdapter<string> {
+  private pool?: Pool;
+
+  /** @param connectionUri - e.g. 'mysql://user:password@host:3306/database' */
   public async connect(connectionUri: string): Promise<void> {
+    const mysql = loadDriver<typeof import('mysql2/promise')>('mysql2/promise', 'MysqlAdapter');
+    this.pool = mysql.createPool(connectionUri);
+    (await this.pool.getConnection()).release();
+  }
+
+  public async insert(tableName: string, rows: Row[], options: InsertOptions = {}): Promise<Row[]> {
+    if (rows.length === 0) return [];
+    if (!this.pool) throw new Error('MysqlAdapter.insert called before connect.');
+    const pk = options.pk ?? 'id';
+    const conn = await this.pool.getConnection();
+    const control = {
+      begin: () => conn.beginTransaction(),
+      commit: () => conn.commit(),
+      rollback: () => conn.rollback(),
+      release: (broken: boolean) => (broken ? conn.destroy() : conn.release()),
+    };
     try {
-      this.pool = mysql.createPool(connectionUri);
-      const connection = await this.pool.getConnection();
-      console.log('Successfully connected to MySQL database.');
-      connection.release();
+      return await runInTransaction(control, () => insertAndReadBack(mysqlStore(conn, tableName, pk), tableName, rows, options));
     } catch (error) {
-      console.error('Failed to connect to MySQL database.');
-      throw error;
+      throw explainMissingKey(error, tableName, pk, rows);
     }
   }
 
-  /**
-   * Inserts multiple records into a specified table using a single bulk-insert statement.
-   * Because MySQL versions older than 8.0.21 do not support `RETURNING *`, this method
-   * performs a subsequent `SELECT` query within the same transaction to retrieve the
-   * inserted rows, relying on the returned `insertId` and `affectedRows`.
-   *
-   * This implementation assumes the primary key is an auto-incrementing integer
-   * named `id`.
-   *
-   * @param tableName - The name of the table to insert data into.
-   * @param data - An array of objects representing the rows.
-   * @returns A promise that resolves with the inserted records, including their new IDs.
-   */
-  public async insert(tableName: string, data: any[]): Promise<any[]> {
-    if (data.length === 0) {
-      return [];
-    }
-
-    // Check if the generated data has no columns
-    if (Object.keys(data[0]).length === 0) {
-      throw new Error(
-        `Cannot insert into table "${tableName}". The generated data has no columns. Please check the 'fields' configuration for this table in your schema file.`
-      );
-    }
-
-    const connection = await this.pool.getConnection();
-    await connection.beginTransaction();
-
-    try {
-      const keys = Object.keys(data[0]);
-      const columns = keys.map(key => `\`${key}\``).join(', ');
-      
-      // Prepare a single bulk insert statement.
-      const insertSql = `INSERT INTO \`${tableName}\` (${columns}) VALUES ?`;
-      
-      // Convert array of objects to array of arrays for bulk insertion.
-      const values = data.map(record => {
-        return keys.map(key => {
-          const value = record[key];
-          if (typeof value === 'object' && value !== null && !(value instanceof Date)) {
-            return JSON.stringify(value);
-          }
-          return value;
-        });
-      });
-
-      const [result] = await connection.query(insertSql, [values]);
-      const insertResult = result as mysql.ResultSetHeader;
-
-      if (insertResult.affectedRows !== data.length) {
-        throw new Error('Mismatch between expected and actual number of inserted rows.');
-      }
-
-      const firstInsertId = insertResult.insertId;
-      const [rows] = await connection.query(
-        `SELECT * FROM \`${tableName}\` WHERE \`id\` >= ? LIMIT ?`,
-        [firstInsertId, insertResult.affectedRows]
-      );
-      
-      await connection.commit();
-      return rows as any[];
-    } catch (error) {
-      await connection.rollback();
-      console.error('Error during MySQL insert transaction. Rolling back.');
-      throw error;
-    } finally {
-      connection.release();
-    }
-  }
-
-  /**
-   * Closes all connections in the pool.
-   */
   public async disconnect(): Promise<void> {
-    if (this.pool) {
-      await this.pool.end();
-      console.log('MySQL connection pool closed.');
-    }
+    await this.pool?.end();
+    this.pool = undefined;
   }
 }
