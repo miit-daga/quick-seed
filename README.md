@@ -5,26 +5,26 @@
 ## The Problem
 
 Database seeding is **painfully manual** and **error-prone**:
-- ❌ Writing custom seed scripts for every table
-- ❌ Maintaining referential integrity by hand
-- ❌ Creating realistic fake data that looks natural
-- ❌ Dealing with different database syntax and ORMs
-- ❌ Managing complex relationships and foreign keys
+- Writing custom seed scripts for every table
+- Maintaining referential integrity by hand
+- Creating realistic fake data that looks natural
+- Dealing with different database syntax and ORMs
+- Managing complex relationships and foreign keys
 
 **Quick Seed solves this** by providing a simple schema-based approach that works across PostgreSQL, MySQL, SQLite, Prisma, and Drizzle.
 
 ## Features
 
-- 🚀 **Database Agnostic**: Works with PostgreSQL, MySQL, SQLite, Prisma, and Drizzle
-- 🔍 **ORM Auto-Detection**: Automatically detects and configures Prisma/Drizzle projects
-- 🎯 **Schema-Aware**: Understands relationships and maintains referential integrity
-- 📊 **Progress Tracking**: Visual progress bars for large datasets
-- 🎨 **Realistic Data**: Uses Faker.js for high-quality fake data
-- ⚡ **CLI Tool**: Simple command-line interface for quick setup
-- 🔧 **Customizable**: Override defaults with custom generators
-- 📝 **JavaScript Schemas**: Support for .js files with comments and functions
-- 🔄 **Self-Referencing Tables**: Schema definitions support self-referencing relationships
-- ✅ **Comprehensive Testing**: Full test suite with relationship validation
+- **Database Agnostic**: Works with PostgreSQL, MySQL, SQLite, Prisma, and Drizzle
+- **ORM Auto-Detection**: Automatically detects and configures Prisma/Drizzle projects
+- **Schema-Aware**: Understands relationships and maintains referential integrity
+- **Progress Tracking**: Visual progress bars for large datasets
+- **Realistic Data**: Uses Faker.js for high-quality fake data
+- **CLI Tool**: Simple command-line interface for quick setup
+- **Customizable**: Override defaults with custom generators
+- **JavaScript Schemas**: Support for .js files with comments and functions
+- **Self-Referencing Tables**: Schema definitions support self-referencing relationships
+- **Comprehensive Testing**: Full test suite with relationship validation
 
 ## Installation
 
@@ -272,7 +272,7 @@ Here's a quick reference for the most commonly used Faker methods:
 
 **Note:** Due to the seeder's architecture, using the standard `references` syntax for self-referencing relationships will throw an error. You must use a custom generator that checks if records exist.
 
-**❌ Incorrect (will throw error):**
+**Incorrect (will throw error):**
 ```javascript
 {
   "categories": {
@@ -285,7 +285,7 @@ Here's a quick reference for the most commonly used Faker methods:
 }
 ```
 
-**✅ Correct (use custom generator):**
+**Correct (use custom generator):**
 ```javascript
 {
   "categories": {
@@ -331,12 +331,12 @@ MIT
 
 ## Support
 
-- 📖 [Documentation](https://github.com/miit-daga/quick-seed)
-- 🐛 [Issues](https://github.com/miit-daga/quick-seed/issues)
-- 💬 [Discussions](https://github.com/miit-daga/quick-seed/discussions)
+- [Documentation](https://github.com/miit-daga/quick-seed)
+- [Issues](https://github.com/miit-daga/quick-seed/issues)
+- [Discussions](https://github.com/miit-daga/quick-seed/discussions)
 
 ## Author
 
 **Miit Daga**
-- 💼 [LinkedIn](https://www.linkedin.com/in/miit-daga/)
-- 🌐 [Website](https://miitdaga.dev/)
+- [LinkedIn](https://www.linkedin.com/in/miit-daga/)
+- [Website](https://miitdaga.in/)
