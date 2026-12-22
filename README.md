@@ -2,6 +2,8 @@
 
 **Tired of manually creating test data or writing complex seed scripts?** Quick Seed is a database-agnostic seeding tool that generates realistic development data with proper relationships.
 
+**[Try it in your browser](https://miitdaga.in/quick-seed)**: the published package filling a real SQLite database, with nothing to install.
+
 > Upgrading from 1.x? See the [migration guide](CHANGELOG.md#migrating-from-1x).
 
 ## The Problem
